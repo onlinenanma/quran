@@ -1028,6 +1028,92 @@
   });
 
   /* offline support */
+  /* ---------- Install banner: "Add to Home Screen" (iOS) / "Install" (Android) ---------- */
+  (function installBanner() {
+    var DISMISS = 'quran-install-dismissed', INSTALLED = 'quran-installed', DAYS = 14;
+    var ua = navigator.userAgent || '';
+    var isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var isAndroid = /android/i.test(ua);
+    if (!isIOS && !isAndroid) return;                                                    // phones and tablets only
+    var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    if (standalone) { try { localStorage.setItem(INSTALLED, '1'); } catch (e) {} return; }   // already running as the app
+    try { if (localStorage.getItem(INSTALLED)) return; } catch (e) {}
+    try { var d = parseInt(localStorage.getItem(DISMISS) || '0', 10); if (d && Date.now() - d < DAYS * 864e5) return; } catch (e) {}
+
+    // every page needs the manifest link for the browser to offer installation
+    if (!document.querySelector('link[rel="manifest"]')) {
+      var mf = document.createElement('link'); mf.rel = 'manifest'; mf.href = '/manifest.json'; document.head.appendChild(mf);
+    }
+
+    var T = {   // title, sub, button, ios steps ({share} = share icon), later
+      ml: ['ഖുർആൻ സാരം ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യൂ', 'ഹോം സ്ക്രീനിൽ ചേർത്ത് വേഗത്തിൽ തുറക്കാം', 'ഇൻസ്റ്റാൾ', 'ഇൻസ്റ്റാൾ ചെയ്യാൻ {share} Share അമർത്തി “Add to Home Screen” തിരഞ്ഞെടുക്കുക', 'പിന്നീട്'],
+      en: ['Install Quran Meaning', 'Add it to your home screen for quick access', 'Install', 'To install, tap {share} Share, then \u201CAdd to Home Screen\u201D', 'Not now'],
+      ar: ['\u062B\u0628\u0651\u062A \u062A\u0637\u0628\u064A\u0642 Quran Meaning', '\u0623\u0636\u0641\u0647 \u0625\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629 \u0644\u0644\u0648\u0635\u0648\u0644 \u0627\u0644\u0633\u0631\u064A\u0639', '\u062A\u062B\u0628\u064A\u062A', '\u0644\u0644\u062A\u062B\u0628\u064A\u062A \u0627\u0636\u063A\u0637 {share} \u0645\u0634\u0627\u0631\u0643\u0629 \u062B\u0645 \u00AB\u0625\u0636\u0627\u0641\u0629 \u0625\u0644\u0649 \u0627\u0644\u0634\u0627\u0634\u0629 \u0627\u0644\u0631\u0626\u064A\u0633\u064A\u0629\u00BB', '\u0644\u0627\u062D\u0642\u064B\u0627'],
+      hi: ['Quran Meaning \u0907\u0902\u0938\u094D\u091F\u0949\u0932 \u0915\u0930\u0947\u0902', '\u0924\u0947\u091C\u093C \u092A\u0939\u0941\u0901\u091A \u0915\u0947 \u0932\u093F\u090F \u0939\u094B\u092E \u0938\u094D\u0915\u094D\u0930\u0940\u0928 \u092A\u0930 \u091C\u094B\u0921\u093C\u0947\u0902', '\u0907\u0902\u0938\u094D\u091F\u0949\u0932', '\u0907\u0902\u0938\u094D\u091F\u0949\u0932 \u0915\u0930\u0928\u0947 \u0915\u0947 \u0932\u093F\u090F {share} \u0936\u0947\u092F\u0930 \u0926\u092C\u093E\u090F\u0901, \u092B\u093F\u0930 \u201C\u0939\u094B\u092E \u0938\u094D\u0915\u094D\u0930\u0940\u0928 \u092A\u0930 \u091C\u094B\u0921\u093C\u0947\u0902\u201D \u091A\u0941\u0928\u0947\u0902', '\u092C\u093E\u0926 \u092E\u0947\u0902'],
+      ta: ['Quran Meaning-\u0B90 \u0BA8\u0BBF\u0BB1\u0BC1\u0BB5\u0BB5\u0BC1\u0BAE\u0BCD', '\u0BB5\u0BBF\u0BB0\u0BC8\u0BB5\u0BBE\u0B95 \u0BA4\u0BBF\u0BB1\u0B95\u0BCD\u0B95 \u0BAE\u0BC1\u0B95\u0BAA\u0BCD\u0BAA\u0BC1\u0BA4\u0BCD \u0BA4\u0BBF\u0BB0\u0BC8\u0BAF\u0BBF\u0BB2\u0BCD \u0B9A\u0BC7\u0BB0\u0BCD\u0B95\u0BCD\u0B95\u0BB5\u0BC1\u0BAE\u0BCD', '\u0BA8\u0BBF\u0BB1\u0BC1\u0BB5\u0BC1', '\u0BA8\u0BBF\u0BB1\u0BC1\u0BB5 {share} \u0BAA\u0B95\u0BBF\u0BB0\u0BCD \u0BA4\u0B9F\u0BCD\u0B9F\u0BBF \u201C\u0BAE\u0BC1\u0B95\u0BAA\u0BCD\u0BAA\u0BC1\u0BA4\u0BCD \u0BA4\u0BBF\u0BB0\u0BC8\u0BAF\u0BBF\u0BB2\u0BCD \u0B9A\u0BC7\u0BB0\u0BCD\u201D \u0B8E\u0BA9\u0BCD\u0BAA\u0BA4\u0BC8\u0BA4\u0BCD \u0BA4\u0BC7\u0BB0\u0BCD\u0BB5\u0BC1\u0B9A\u0BC6\u0BAF\u0BCD\u0BAF\u0BB5\u0BC1\u0BAE\u0BCD', '\u0BAA\u0BBF\u0BB1\u0B95\u0BC1'],
+      ur: ['Quran Meaning \u0627\u0646\u0633\u0679\u0627\u0644 \u06A9\u0631\u06CC\u06BA', '\u0641\u0648\u0631\u06CC \u0631\u0633\u0627\u0626\u06CC \u06A9\u06D2 \u0644\u06CC\u06D2 \u06C1\u0648\u0645 \u0627\u0633\u06A9\u0631\u06CC\u0646 \u067E\u0631 \u0634\u0627\u0645\u0644 \u06A9\u0631\u06CC\u06BA', '\u0627\u0646\u0633\u0679\u0627\u0644', '\u0627\u0646\u0633\u0679\u0627\u0644 \u06A9\u0631\u0646\u06D2 \u06A9\u06D2 \u0644\u06CC\u06D2 {share} \u0634\u06CC\u0626\u0631 \u062F\u0628\u0627\u0626\u06CC\u06BA\u060C \u067E\u06BE\u0631 \u201C\u06C1\u0648\u0645 \u0627\u0633\u06A9\u0631\u06CC\u0646 \u0645\u06CC\u06BA \u0634\u0627\u0645\u0644 \u06A9\u0631\u06CC\u06BA\u201D \u0686\u0646\u06CC\u06BA', '\u0628\u0639\u062F \u0645\u06CC\u06BA'],
+      bn: ['Quran Meaning \u0987\u09A8\u09B8\u09CD\u099F\u09B2 \u0995\u09B0\u09C1\u09A8', '\u09A6\u09CD\u09B0\u09C1\u09A4 \u0996\u09C1\u09B2\u09A4\u09C7 \u09B9\u09CB\u09AE \u09B8\u09CD\u0995\u09CD\u09B0\u09BF\u09A8\u09C7 \u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8', '\u0987\u09A8\u09B8\u09CD\u099F\u09B2', '\u0987\u09A8\u09B8\u09CD\u099F\u09B2 \u0995\u09B0\u09A4\u09C7 {share} \u09B6\u09C7\u09AF\u09BC\u09BE\u09B0 \u099A\u09BE\u09AA\u09C1\u09A8, \u09A4\u09BE\u09B0\u09AA\u09B0 \u201C\u09B9\u09CB\u09AE \u09B8\u09CD\u0995\u09CD\u09B0\u09BF\u09A8\u09C7 \u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8\u201D \u09AC\u09C7\u099B\u09C7 \u09A8\u09BF\u09A8', '\u09AA\u09B0\u09C7'],
+      id: ['Pasang Quran Meaning', 'Tambahkan ke layar utama untuk akses cepat', 'Pasang', 'Untuk memasang, ketuk {share} Bagikan lalu \u201CTambahkan ke Layar Utama\u201D', 'Nanti'],
+      tr: ['Quran Meaning\u2019i y\u00FCkle', 'H\u0131zl\u0131 eri\u015Fim i\u00E7in ana ekrana ekleyin', 'Y\u00FCkle', 'Y\u00FCklemek i\u00E7in {share} Payla\u015F\u2019a dokunun, sonra \u201CAna Ekrana Ekle\u201D\u2019yi se\u00E7in', '\u015Eimdi de\u011Fil'],
+      fr: ['Installer Quran Meaning', 'Ajoutez-le \u00E0 l\u2019\u00E9cran d\u2019accueil pour un acc\u00E8s rapide', 'Installer', 'Pour installer, touchez {share} Partager puis \u00AB Sur l\u2019\u00E9cran d\u2019accueil \u00BB', 'Plus tard'],
+      es: ['Instalar Quran Meaning', 'A\u00F1\u00E1dela a la pantalla de inicio para acceder r\u00E1pido', 'Instalar', 'Para instalar, toca {share} Compartir y luego \u00ABA\u00F1adir a pantalla de inicio\u00BB', 'Ahora no']
+    };
+    var SHARE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+
+    var deferred = null, shown = false;
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; });   // Android / Chrome
+    window.addEventListener('appinstalled', function () { try { localStorage.setItem(INSTALLED, '1'); } catch (e) {} hide(); });
+
+    var box = null;
+    function hide() { if (box) { box.style.transform = 'translateY(140%)'; var b = box; box = null; setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 350); } }
+    function dismiss() { try { localStorage.setItem(DISMISS, String(Date.now())); } catch (e) {} hide(); }
+
+    function show() {
+      if (shown) return; shown = true;
+      var l = String(getPref() || 'ml').toLowerCase(); var t = T[l] || T[l.split('-')[0]] || T.en;
+      var rtl = /^(ar|ur|fa|he|ps|sd|ug|ckb|dv|yi)/.test(l);
+      var st = document.createElement('style');
+      st.textContent = '#qm-install{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translate(-50%,140%);z-index:2147483000;width:min(94vw,440px);box-sizing:border-box;' +
+        'background:linear-gradient(160deg,#123528,#1d5240);color:#fff;border:1px solid #d4af37;border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;align-items:center;gap:12px;' +
+        'font:500 14px/1.45 "Noto Sans Malayalam",system-ui,sans-serif;transition:transform .35s ease}' +
+        '#qm-install.in{transform:translate(-50%,0)}' +
+        '#qm-install .qi-ico{flex:none;width:44px;height:44px;border-radius:10px;background:#0b231a url(/icon-192.png) center/cover no-repeat;border:1px solid rgba(212,175,55,.6)}' +
+        '#qm-install .qi-tx{flex:1;min-width:0}#qm-install b{display:block;font-size:15px;color:#d4af37;margin-bottom:1px}' +
+        '#qm-install .qi-go{flex:none;border:0;border-radius:999px;background:#d4af37;color:#123528;font:700 14px system-ui,sans-serif;padding:9px 16px;cursor:pointer}' +
+        '#qm-install .qi-x{flex:none;border:0;background:transparent;color:#fff;opacity:.8;font-size:20px;line-height:1;padding:4px 2px;cursor:pointer}' +
+        '#qm-install .qi-arrow{position:absolute;left:50%;bottom:-9px;width:16px;height:16px;background:#1d5240;border-right:1px solid #d4af37;border-bottom:1px solid #d4af37;transform:translateX(-50%) rotate(45deg)}';
+      document.head.appendChild(st);
+      box = document.createElement('div'); box.id = 'qm-install'; box.className = 'notranslate'; box.setAttribute('translate', 'no');
+      box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', t[0]); box.dir = rtl ? 'rtl' : 'ltr';
+      var body = (deferred || !isIOS) ? t[1] : t[3].replace('{share}', SHARE);
+      box.innerHTML = '<span class="qi-ico" aria-hidden="true"></span><div class="qi-tx"><b></b><span></span></div>' +
+        (deferred ? '<button type="button" class="qi-go"></button>' : '') + '<button type="button" class="qi-x" aria-label="' + t[4] + '">\u00D7</button>' +
+        ((isIOS && !deferred && !/ipad/i.test(ua)) ? '<i class="qi-arrow"></i>' : '');
+      box.querySelector('b').textContent = t[0];
+      box.querySelector('.qi-tx span').innerHTML = body;
+      var go = box.querySelector('.qi-go'); if (go) go.textContent = t[2];
+      document.body.appendChild(box);
+      requestAnimationFrame(function () { requestAnimationFrame(function () { box && box.classList.add('in'); }); });
+      box.querySelector('.qi-x').addEventListener('click', dismiss);
+      if (go) go.addEventListener('click', function () {
+        var p = deferred; deferred = null;
+        if (!p) return hide();
+        p.prompt(); p.userChoice.then(function (c) { if (c && c.outcome === 'accepted') { try { localStorage.setItem(INSTALLED, '1'); } catch (e) {} hide(); } else dismiss(); }).catch(dismiss);
+      });
+    }
+
+    // wait until the first-visit language question is out of the way, then show (iOS right away, Android once the browser offers install)
+    var tries = 0;
+    (function wait() {
+      tries++;
+      var ready = true;
+      try { ready = !!(localStorage.getItem(ASKED) || cookieLang()); } catch (e) {}
+      if (document.querySelector('.qlp')) ready = false;   // the language question is open
+      if (ready && (isIOS || deferred)) { show(); return; }
+      if (tries < 40) setTimeout(wait, 1500);
+    })();
+  })();
+
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function () {
       var sw = new URL('sw.js', BASE_URL);
