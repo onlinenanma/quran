@@ -1235,6 +1235,23 @@ async function trFillGaps(r, lang) {           // Arabic: Al-Mukhtasar explains 
   VERSES.forEach(v => { if (!map.get(v.n) && m.map.get(v.n)) map.set(v.n, m.map.get(v.n)); });
   return { map, label: r.label + " + " + m.label, src: "QuranEnc + alquran.cloud" };
 }
+/* Languages with no translation in any of the APIs: show the nearest language that has one (anything not listed: English).
+   Edit this table to change a fallback, e.g. sl: "hr", co: "it", mni: "bn". */
+const TR_FALLBACK = {
+  bho: "hi", doi: "hi", gom: "hi", mai: "hi", sa: "hi", sat: "hi", or: "hi",                          // India and nearby: Hindi (Mizo and Meiteilon: English)
+  gl: "es", eu: "es", fy: "nl", lb: "de", co: "fr",                                                   // Europe: the national language the readers know best
+  hy: "ru", tk: "tr", yi: "de", lo: "th", ilo: "tl", su: "id",                                       // nearest language with a translation
+  nso: "st", ti: "am", ts: "zu", ay: "es", gn: "es", qu: "es", ht: "fr"
+};
+const TR_LANG_NAMES = { en: "English", hi: "Hindi", ru: "Russian", tr: "Turkish", de: "German", th: "Thai", tl: "Tagalog", id: "Indonesian",
+  st: "Sesotho", am: "Amharic", zu: "Zulu", es: "Spanish", fr: "French", nl: "Dutch" };
+function trRawLang() {                           // the picker's own code (keeps zh-CN, mni-Mtei ...), as Google Translate needs it
+  const m = document.cookie.match(/(?:^|;\s*)googtrans=([^;]*)/);
+  let v = m ? m[1] : ""; try { v = decodeURIComponent(v); } catch (e) {}
+  const x = v.match(/^\/[^\/]*\/([A-Za-z0-9-]+)/);
+  return x ? x[1] : "";
+}
+let TR_FB = null;                                // set while a fallback language is shown: { from, name, orig: Map(verse -> text) }
 const trNeeded = () => trSiteLang() !== "ml";
 let TR_PENDING = false;                       // true while the meaning of the site language is being fetched
 function meaningInner(v) {                    // what goes after the "സാരം:" label
@@ -1247,13 +1264,17 @@ async function loadVerseTranslations() {
   const lang = trSiteLang();
   const work = (async () => {
     let r = await trGet(lang), used = lang, fb = false;
-    if (!r && lang !== "en") { r = await trGet("en"); used = "en"; fb = true; }
+    if (!r && lang !== "en") {                    // no translation in this language: nearest language first, then English
+      const tries = [TR_FALLBACK[lang], "en"].filter((c, i, a) => c && c !== lang && a.indexOf(c) === i);
+      for (const c of tries) { r = await trGet(c); if (r) { used = c; fb = true; break; } }
+    }
     if (!r) return;
     r = await trFillGaps(r, used);
     VERSES.forEach(v => { const t = r.map.get(v.n); if (t) v.mlT = escHtml(t); });
     TR_INFO = { lang: used, label: r.label, fallback: fb, src: r.src || "" };
+    TR_FB = fb ? { from: used, name: TR_LANG_NAMES[used] || used, orig: new Map(VERSES.filter(v => v.mlT).map(v => [v.n, v.mlT])) } : null;
   })();
-  try { await Promise.race([work, new Promise(res => setTimeout(res, 15000))]); } catch (e) { /* the page's own Malayalam meaning stays */ }
+  try { await Promise.race([work, new Promise(res => setTimeout(res, 25000))]); } catch (e) { /* the page's own Malayalam meaning stays */ }
 }
 function applyMeaningTranslations() {          // swap the placeholders for the fetched meanings (or back to Malayalam if nothing came)
   TR_PENDING = false;
@@ -1265,13 +1286,65 @@ function applyMeaningTranslations() {          // swap the placeholders for the 
   });
   showTranslationCredit();
   applyDisplay();
+  try { if (TR_FB && !TR_INFO.machine && !TR_MT_TRIED && localStorage.getItem("qtr-mt")) { TR_MT_TRIED = true; trMachineOn(false); } } catch (e) {}
+}
+let TR_MT_TRIED = false;
+/* Opt-in machine translation of the fallback text (Google Translate web endpoint). Clearly labelled; remembered per language. */
+async function trMachineText(text, from, to) {
+  const parts = [];                              // keep each request short enough for a GET url
+  let cur = "";
+  (String(text).match(/[^.!?\u3002\u0964]+[.!?\u3002\u0964]*\s*/g) || [String(text)]).map(x => x.trim()).filter(Boolean).forEach(sn => {
+    if (encodeURIComponent(cur + " " + sn).length > 1500 && cur) { parts.push(cur); cur = sn; } else cur = cur ? cur + " " + sn : sn;
+  });
+  if (cur) parts.push(cur);
+  let out = "";
+  for (const p of parts) {
+    const j = await trFetch("https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=" + encodeURIComponent(from) +
+      "&tl=" + encodeURIComponent(to) + "&q=" + encodeURIComponent(p), 8000);
+    if (!j || !Array.isArray(j[0])) return null;
+    out += (out ? " " : "") + j[0].map(x => (x && x[0]) || "").join("");
+  }
+  return out.trim() || null;
+}
+async function trMachineOn(remember) {
+  if (!TR_FB || TR_INFO.machine) return;
+  const to = trRawLang(), base = to.split("-")[0].toLowerCase();
+  if (!to) return;
+  const btn = document.querySelector(".tr-mt-btn"); if (btn) { btn.disabled = true; btn.textContent = "Translating\u2026"; }
+  const ids = [...TR_FB.orig.keys()], done = new Map();
+  let idx = 0, failed = 0;
+  const worker = async () => {
+    while (idx < ids.length) {
+      const n = ids[idx++], ck = "mt:" + TR_FB.from + ">" + to + ":" + SURAH + ":" + n, hit = trCacheGet(ck);
+      if (hit && hit.t) { done.set(n, hit.t); continue; }
+      const src = String(TR_FB.orig.get(n)).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
+      const t = await trMachineText(src, TR_FB.from, to);
+      if (t) { done.set(n, t); trCacheSet(ck, { t }); } else failed++;
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (!done.size) {                              // blocked or offline: keep the fallback text and say so
+    if (btn) { btn.disabled = false; btn.textContent = "Machine translation is not available right now"; }
+    return;
+  }
+  VERSES.forEach(v => { if (done.has(v.n)) v.mlT = escHtml(done.get(v.n)); });
+  TR_INFO.machine = true; TR_INFO.lang = base;
+  try { if (remember) localStorage.setItem("qtr-mt", "1"); } catch (e) {}
+  applyMeaningTranslations();
+}
+function trMachineOff() {
+  if (!TR_FB) return;
+  VERSES.forEach(v => { if (TR_FB.orig.has(v.n)) v.mlT = TR_FB.orig.get(v.n); });
+  TR_INFO.machine = false; TR_INFO.lang = TR_FB.from;
+  try { localStorage.removeItem("qtr-mt"); } catch (e) {}
+  applyMeaningTranslations();
 }
 function showTranslationCredit() {
   if ($("tr-credit")) $("tr-credit").remove();
   if (!TR_INFO.lang || !VERSES.some(v => v.mlT)) return;
   if (!$("tr-style")) {
     const st = document.createElement("style"); st.id = "tr-style";
-    st.textContent = '.mtrans[dir="rtl"]{display:block;text-align:right}.mtrans[lang="dv"]{font-family:"Noto Sans Thaana",sans-serif;line-height:2}.mtrans[lang="my"]{font-family:"Noto Sans Myanmar",sans-serif;line-height:2}.tr-credit{max-width:1000px;margin:-6px auto 14px;font-size:12px;color:var(--muted);text-align:center}';
+    st.textContent = '.mtrans[dir="rtl"]{display:block;text-align:right}.mtrans[lang="dv"]{font-family:"Noto Sans Thaana",sans-serif;line-height:2}.mtrans[lang="my"]{font-family:"Noto Sans Myanmar",sans-serif;line-height:2}.tr-credit{max-width:1000px;margin:-6px auto 14px;font-size:12px;color:var(--muted);text-align:center}.tr-mt-btn{margin-top:6px;font:inherit;font-size:12px;border:1px solid var(--acc);background:transparent;color:var(--acc);border-radius:16px;padding:3px 12px;cursor:pointer}.tr-mt-warn{font-size:11px;margin-top:3px}';
     document.head.appendChild(st);
   }
   const FONTS = { dv: "Noto+Sans+Thaana", my: "Noto+Sans+Myanmar" };   // scripts many phones have no font for
@@ -1281,8 +1354,24 @@ function showTranslationCredit() {
   }
   const d = document.createElement("div");
   d.id = "tr-credit"; d.className = "tr-credit notranslate"; d.setAttribute("translate", "no");
-  d.textContent = (TR_INFO.lang === "ar" ? "Tafsir: " : "Meaning: ") + TR_INFO.label + " \u00B7 " + (TR_INFO.src || "alquran.cloud") +
-    (TR_INFO.fallback ? " \u00B7 (no translation for your language yet \u2013 English shown)" : "");
+  if (TR_INFO.machine) {
+    d.textContent = "Machine translation by Google Translate from " + TR_FB.name + " \u2013 it can be inaccurate, do not rely on it for religious rulings.";
+  } else {
+    d.textContent = (TR_INFO.lang === "ar" ? "Tafsir: " : "Meaning: ") + TR_INFO.label + " \u00B7 " + (TR_INFO.src || "alquran.cloud") +
+      (TR_INFO.fallback ? " \u00B7 (no translation for your language yet \u2013 " + ((TR_FB && TR_FB.name) || "English") + " shown)" : "");
+  }
+  if (TR_FB) {                                    // offer / undo a machine translation into the reader's own language
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tr-mt-btn";
+    b.textContent = TR_INFO.machine ? "Show " + TR_FB.name + " again" : "Translate into my language (machine translation)";
+    b.addEventListener("click", () => { TR_INFO.machine ? trMachineOff() : trMachineOn(true); });
+    d.appendChild(document.createElement("br")); d.appendChild(b);
+    if (!TR_INFO.machine) {
+      const w = document.createElement("div"); w.className = "tr-mt-warn";
+      w.textContent = "Warning: machine translation can be wrong. The Qur\u2019an\u2019s meanings need a human translator.";
+      d.appendChild(w);
+    }
+  }
   $("verses").insertAdjacentElement("afterend", d);
 }
 
