@@ -1081,7 +1081,7 @@ const TR_QURANENC = {
 };
 const TR_QE_NAMES = { arabic_mokhtasar: "Al-Mukhtasar fi Tafsir al-Quran al-Karim (Tafsir Center)" };
 const qeLabel = key => TR_QE_NAMES[key] || key.replace(/_/g, " ");
-const TR_RTL = new Set(["ur", "fa", "ps", "sd", "ku", "ug", "ar", "he"]);
+const TR_RTL = new Set(["ur", "fa", "ps", "sd", "ku", "ug", "ar", "he", "dv"]);
 let TR_INFO = { lang: "", label: "", fallback: false, src: "" };
 
 function trSiteLang() {                     // same source as site.js: the googtrans cookie (/ml/hi -> hi)
@@ -1149,6 +1149,56 @@ async function trFromQE(key) {
   trCacheSet(ck, { rows, label: key });
   return { map: new Map(rows), label: qeLabel(key), src: "QuranEnc" };
 }
+/* Third source: the free Quran API by fawazahmed0 (https://github.com/fawazahmed0/quran-api, served from jsDelivr, no key, no rate limit).
+   Used only for languages that neither alquran.cloud nor QuranEnc could give. The edition is picked from the API's own editions list. */
+const TR_FAWAZ_LANG = {
+  he: "Hebrew", da: "Danish", fi: "Finnish", ca: "Catalan", hr: "Croatian", hu: "Hungarian", jv: "Javanese", la: "Latin",
+  mk: "Macedonian", mt: "Maltese", sr: "Serbian", sk: "Slovak", af: "Afrikaans", bm: "Bambara", lg: "Ganda", ln: "Lingala",
+  sn: "Shona", st: "Sotho", ak: "Twi", xh: "Xhosa", zu: "Zulu", eo: "Esperanto", dv: "Divehi", my: "Burmese"
+};
+const TR_FAWAZ_BASES = ["https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/", "https://raw.githubusercontent.com/fawazahmed0/quran-api/1/"];
+async function trFawazJson(path) {               // .min.json first, then .json, on each host (the API's README asks for a fallback)
+  for (const base of TR_FAWAZ_BASES) {
+    for (const ext of [".min.json", ".json"]) {
+      const j = await trFetch(base + path + ext, 9000);
+      if (j) return j;
+    }
+  }
+  return null;
+}
+async function trFawazEditions(lang) {           // ordered candidates [{name, author}] for the language (cached per language)
+  const ck = "fawaz-ed:" + lang, hit = trCacheGet(ck);
+  if (hit && Array.isArray(hit.list) && hit.list.length) return hit.list;
+  const all = await trFawazJson("editions");
+  if (!all || typeof all !== "object") return [];
+  const want = TR_FAWAZ_LANG[lang], list = [];
+  Object.keys(all).forEach(k => {
+    const e = all[k];
+    if (!e || e.language !== want || !e.name) return;
+    if (/-(la|lad)\d*$/.test(e.name) || /transliter/i.test(e.author || "")) return;   // Latin-script copies / transliterations
+    list.push({ name: e.name, author: e.author || "", ocr: /OCR/i.test(e.comments || "") });
+  });
+  list.sort((a, b) => (a.ocr - b.ocr));          // scanned (OCR) editions only if nothing better
+  const top = list.slice(0, 3);
+  if (top.length) trCacheSet(ck, { list: top });
+  return top;
+}
+async function trFromFawaz(lang) {
+  if (!TR_FAWAZ_LANG[lang]) return null;
+  const eds = await trFawazEditions(lang);
+  for (const e of eds) {
+    const ck = "fawaz:" + e.name + ":" + SURAH, hit = trCacheGet(ck);
+    const label = (e.author || e.name) + " (" + e.name + ")";
+    if (hit && Array.isArray(hit.rows) && hit.rows.length) return { map: new Map(hit.rows), label, src: "Quran API" };
+    const j = await trFawazJson("editions/" + e.name + "/" + SURAH);
+    const arr = j ? (Array.isArray(j) ? j : (j.chapter || j.verses || [])) : [];
+    const rows = arr.map(r => [parseInt(r.verse, 10), String(r.text || "").trim()]).filter(r => r[0] && r[1]);
+    if (!rows.length) continue;
+    trCacheSet(ck, { rows });
+    return { map: new Map(rows), label, src: "Quran API" };
+  }
+  return null;
+}
 async function trDiscover(lang) {              // the listed source failed: ask the APIs which editions exist for this language
   const j = await trFetch("https://api.alquran.cloud/v1/edition/language/" + lang);
   const eds = j && j.code === 200 && Array.isArray(j.data) ? j.data : [];
@@ -1173,7 +1223,8 @@ async function trDiscover(lang) {              // the listed source failed: ask 
 async function trGet(lang) {
   for (const key of (TR_QURANENC[lang] || [])) { const r = await trFromQE(key); if (r) return r; }
   if (TR_EDITIONS[lang]) { const r = await trFromAlq(TR_EDITIONS[lang], lang); if (r) return r; }
-  return trDiscover(lang);
+  const d = await trDiscover(lang); if (d) return d;
+  return trFromFawaz(lang);                    // languages the two APIs above do not have
 }
 async function trFillGaps(r, lang) {           // Arabic: Al-Mukhtasar explains verses in groups, so a verse can have no text of its own
   if (lang !== "ar" || !r || r.src !== "QuranEnc") return r;
@@ -1220,8 +1271,13 @@ function showTranslationCredit() {
   if (!TR_INFO.lang || !VERSES.some(v => v.mlT)) return;
   if (!$("tr-style")) {
     const st = document.createElement("style"); st.id = "tr-style";
-    st.textContent = '.mtrans[dir="rtl"]{display:block;text-align:right}.tr-credit{max-width:1000px;margin:-6px auto 14px;font-size:12px;color:var(--muted);text-align:center}';
+    st.textContent = '.mtrans[dir="rtl"]{display:block;text-align:right}.mtrans[lang="dv"]{font-family:"Noto Sans Thaana",sans-serif;line-height:2}.mtrans[lang="my"]{font-family:"Noto Sans Myanmar",sans-serif;line-height:2}.tr-credit{max-width:1000px;margin:-6px auto 14px;font-size:12px;color:var(--muted);text-align:center}';
     document.head.appendChild(st);
+  }
+  const FONTS = { dv: "Noto+Sans+Thaana", my: "Noto+Sans+Myanmar" };   // scripts many phones have no font for
+  if (FONTS[TR_INFO.lang] && !$("tr-font")) {
+    const l = document.createElement("link"); l.id = "tr-font"; l.rel = "stylesheet";
+    l.href = "https://fonts.googleapis.com/css2?family=" + FONTS[TR_INFO.lang] + "&display=swap"; document.head.appendChild(l);
   }
   const d = document.createElement("div");
   d.id = "tr-credit"; d.className = "tr-credit notranslate"; d.setAttribute("translate", "no");
