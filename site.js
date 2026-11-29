@@ -1070,24 +1070,28 @@
 
     function show() {
       if (shown) return; shown = true;
-      var l = String(getPref() || 'ml').toLowerCase(); var t = T[l] || T[l.split('-')[0]] || T.en;
+      var chosen = ''; try { chosen = cookieLang() || localStorage.getItem(KEY) || ''; } catch (e) {}
+      var l = chosen ? String(chosen).toLowerCase() : 'en';                      // no language chosen: English
+      var t = T[l] || T[l.split('-')[0]] || T.en;                                // language without its own text: English
       var rtl = /^(ar|ur|fa|he|ps|sd|ug|ckb|dv|yi)/.test(l);
       var st = document.createElement('style');
-      st.textContent = '#qm-install{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translate(-50%,140%);z-index:2147483000;width:min(94vw,440px);box-sizing:border-box;' +
-        'background:linear-gradient(160deg,#123528,#1d5240);color:#fff;border:1px solid #d4af37;border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;align-items:center;gap:12px;' +
-        'font:500 14px/1.45 "Noto Sans Malayalam",system-ui,sans-serif;transition:transform .35s ease}' +
+      st.textContent = '#qm-install{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translate(-50%,140%);z-index:2147483000;width:min(calc(100vw - 20px),440px);box-sizing:border-box;' +
+        'background:linear-gradient(160deg,#123528,#1d5240);color:#fff;border:1px solid #d4af37;border-radius:16px;padding:12px;box-shadow:0 10px 30px rgba(0,0,0,.35);' +
+        'display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:start;gap:10px 12px;' +
+        'font:500 13.5px/1.45 system-ui,-apple-system,\"Segoe UI\",\"Noto Sans Malayalam\",sans-serif;transition:transform .35s ease}' +
         '#qm-install.in{transform:translate(-50%,0)}' +
-        '#qm-install .qi-ico{flex:none;width:44px;height:44px;border-radius:10px;background:#0b231a url(/icon-192.png) center/cover no-repeat;border:1px solid rgba(212,175,55,.6)}' +
-        '#qm-install .qi-tx{flex:1;min-width:0}#qm-install b{display:block;font-size:15px;color:#d4af37;margin-bottom:1px}' +
-        '#qm-install .qi-go{flex:none;border:0;border-radius:999px;background:#d4af37;color:#123528;font:700 14px system-ui,sans-serif;padding:9px 16px;cursor:pointer}' +
-        '#qm-install .qi-x{flex:none;border:0;background:transparent;color:#fff;opacity:.8;font-size:20px;line-height:1;padding:4px 2px;cursor:pointer}' +
+        '#qm-install .qi-ico{width:44px;height:44px;border-radius:10px;background:#0b231a url(/icon-192.png) center/cover no-repeat;border:1px solid rgba(212,175,55,.6)}' +
+        '#qm-install .qi-tx{min-width:0;overflow-wrap:anywhere}#qm-install b{display:block;font-size:15px;line-height:1.3;color:#d4af37;margin-bottom:2px}' +
+        '#qm-install .qi-x{border:0;background:transparent;color:#fff;opacity:.85;font-size:22px;line-height:1;padding:0 4px;cursor:pointer}' +
+        '#qm-install .qi-go{grid-column:1/-1;width:100%;border:0;border-radius:999px;background:#d4af37;color:#123528;font:700 15px system-ui,-apple-system,sans-serif;padding:11px 16px;cursor:pointer}' +
         '#qm-install .qi-arrow{position:absolute;left:50%;bottom:-9px;width:16px;height:16px;background:#1d5240;border-right:1px solid #d4af37;border-bottom:1px solid #d4af37;transform:translateX(-50%) rotate(45deg)}';
       document.head.appendChild(st);
       box = document.createElement('div'); box.id = 'qm-install'; box.className = 'notranslate'; box.setAttribute('translate', 'no');
       box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', t[0]); box.dir = rtl ? 'rtl' : 'ltr';
       var body = (deferred || !isIOS) ? t[1] : t[3].replace('{share}', SHARE);
       box.innerHTML = '<span class="qi-ico" aria-hidden="true"></span><div class="qi-tx"><b></b><span></span></div>' +
-        (deferred ? '<button type="button" class="qi-go"></button>' : '') + '<button type="button" class="qi-x" aria-label="' + t[4] + '">\u00D7</button>' +
+        '<button type="button" class="qi-x" aria-label="' + t[4] + '">\u00D7</button>' +
+        (deferred ? '<button type="button" class="qi-go"></button>' : '') +
         ((isIOS && !deferred && !/ipad/i.test(ua)) ? '<i class="qi-arrow"></i>' : '');
       box.querySelector('b').textContent = t[0];
       box.querySelector('.qi-tx span').innerHTML = body;
@@ -1107,7 +1111,7 @@
     (function wait() {
       tries++;
       var ready = true;
-      try { ready = !!(localStorage.getItem(ASKED) || cookieLang()); } catch (e) {}
+      try { ready = !!(localStorage.getItem(ASKED) || cookieLang() || localStorage.getItem(KEY)); } catch (e) {}   // a language was chosen (or the question was skipped: English)
       if (document.querySelector('.qlp')) ready = false;   // the language question is open
       if (ready && (isIOS || deferred)) { show(); return; }
       if (tries < 40) setTimeout(wait, 1500);
