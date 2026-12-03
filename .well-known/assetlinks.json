@@ -5,7 +5,7 @@
     ],
     "target": {
       "namespace": "android_app",
-      "package_name": "app.quranlearning.twa",
+      "package_name": "app.quranmeaning.twa",
       "sha256_cert_fingerprints": [
         "02:81:55:A7:65:51:CE:C1:53:7B:B8:8E:98:11:D3:5C:4B:D2:3E:7F:E0:CD:1E:8B:47:21:1C:79:C0:FC:89:73"
       ]
